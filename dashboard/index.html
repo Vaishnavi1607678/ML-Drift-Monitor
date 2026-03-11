@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>ML Drift Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg:#0a0c10; --surface:#111318; --border:#1e2330;
+  --accent:#00e5ff; --green:#00ff88; --red:#ff3b5c; --amber:#ffb03a;
+  --text:#e0e6f0; --muted:#5a6377;
+  --mono:'IBM Plex Mono',monospace; --ui:'Space Grotesk',sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);color:var(--text);font-family:var(--ui);min-height:100vh;}
+body::before{content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,229,255,0.01) 2px,rgba(0,229,255,0.01) 4px);pointer-events:none;z-index:9999;}
+
+/* Header */
+header{display:flex;align-items:center;justify-content:space-between;padding:18px 32px;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100;background:rgba(10,12,16,0.95);backdrop-filter:blur(12px);}
+.logo{display:flex;align-items:center;gap:12px;}
+.logo-hex{width:34px;height:34px;background:var(--accent);clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%);animation:hex-pulse 2s ease-in-out infinite;}
+@keyframes hex-pulse{0%,100%{box-shadow:0 0 0 0 rgba(0,229,255,0.4);}50%{box-shadow:0 0 0 10px rgba(0,229,255,0);}}
+.logo-title{font-family:var(--mono);font-size:14px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:var(--accent);}
+.logo-sub{font-size:11px;color:var(--muted);}
+.header-right{display:flex;align-items:center;gap:14px;}
+.pill{font-family:var(--mono);font-size:10px;font-weight:600;padding:5px 11px;letter-spacing:0.1em;text-transform:uppercase;display:flex;align-items:center;gap:6px;border-radius:2px;}
+.pill-dot{width:6px;height:6px;border-radius:50%;animation:blink 1.5s ease-in-out infinite;}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0.2}}
+.pill-green{background:rgba(0,255,136,0.08);color:var(--green);border:1px solid rgba(0,255,136,0.2);}
+.pill-green .pill-dot{background:var(--green);}
+.pill-red{background:rgba(255,59,92,0.08);color:var(--red);border:1px solid rgba(255,59,92,0.2);}
+.pill-red .pill-dot{background:var(--red);}
+.btn{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;cursor:pointer;padding:8px 16px;border-radius:2px;border:none;transition:all 0.15s;}
+.btn-outline{background:transparent;color:var(--accent);border:1px solid var(--accent);}
+.btn-outline:hover{background:rgba(0,229,255,0.1);}
+.btn-primary{background:var(--accent);color:#000;}
+.btn-primary:hover{background:#fff;}
+.btn:disabled{opacity:0.5;cursor:not-allowed;}
+#ts{font-family:var(--mono);font-size:10px;color:var(--muted);}
+
+/* Main */
+main{padding:28px 32px;max-width:1400px;margin:0 auto;}
+
+/* KPI row */
+.kpi-row{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px;}
+.kpi{background:var(--surface);border:1px solid var(--border);padding:20px 22px;position:relative;overflow:hidden;transition:border-color 0.2s;}
+.kpi:hover{border-color:rgba(0,229,255,0.3);}
+.kpi::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;}
+.kpi.c-accent::before{background:var(--accent);}
+.kpi.c-green::before{background:var(--green);}
+.kpi.c-red::before{background:var(--red);}
+.kpi.c-amber::before{background:var(--amber);}
+.kpi-label{font-family:var(--mono);font-size:9px;letter-spacing:0.15em;color:var(--muted);text-transform:uppercase;margin-bottom:10px;}
+.kpi-val{font-size:36px;font-weight:700;line-height:1;letter-spacing:-0.02em;}
+.kpi-val.c-accent{color:var(--accent);}
+.kpi-val.c-green{color:var(--green);}
+.kpi-val.c-red{color:var(--red);}
+.kpi-val.c-amber{color:var(--amber);}
+.kpi-sub{font-size:11px;color:var(--muted);margin-top:7px;}
+
+/* Metrics strip */
+.metric-strip{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:22px;}
+.mbox{background:var(--surface);border:1px solid var(--border);padding:14px;text-align:center;}
+.mbox-label{font-family:var(--mono);font-size:9px;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin-bottom:7px;}
+.mbox-val{font-size:22px;font-weight:700;color:var(--green);}
+
+/* Two-col */
+.two-col{display:grid;grid-template-columns:1.4fr 1fr;gap:18px;margin-bottom:18px;}
+.panel{background:var(--surface);border:1px solid var(--border);padding:22px;}
+.panel-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;padding-bottom:12px;border-bottom:1px solid var(--border);}
+.panel-title{font-family:var(--mono);font-size:10px;letter-spacing:0.15em;color:var(--accent);text-transform:uppercase;font-weight:600;}
+.panel-sub{font-family:var(--mono);font-size:9px;color:var(--muted);}
+
+/* Feature bars */
+.feat-list{display:flex;flex-direction:column;gap:11px;}
+.feat-row{display:grid;grid-template-columns:148px 1fr 58px 68px;align-items:center;gap:10px;}
+.feat-name{font-family:var(--mono);font-size:11px;color:var(--text);}
+.bar-track{height:5px;background:var(--border);}
+.bar-fill{height:100%;transition:width 0.8s cubic-bezier(0.22,1,0.36,1);}
+.bar-fill.g{background:var(--green);}
+.bar-fill.a{background:var(--amber);}
+.bar-fill.r{background:var(--red);}
+.feat-score{font-family:var(--mono);font-size:10px;text-align:right;}
+.badge{font-family:var(--mono);font-size:8px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;padding:3px 6px;text-align:center;}
+.badge-none{background:rgba(0,255,136,0.1);color:var(--green);}
+.badge-moderate{background:rgba(255,176,58,0.1);color:var(--amber);}
+.badge-high{background:rgba(255,59,92,0.1);color:var(--red);}
+
+/* Chart */
+.chart-wrap{height:210px;position:relative;}
+
+/* Log table */
+.log-tbl{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11px;}
+.log-tbl th{text-align:left;padding:7px 11px;color:var(--muted);font-weight:400;letter-spacing:0.07em;border-bottom:1px solid var(--border);}
+.log-tbl td{padding:8px 11px;border-bottom:1px solid rgba(30,35,48,0.5);}
+.log-tbl tr:hover td{background:rgba(0,229,255,0.03);}
+
+/* Predictor */
+.pred-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:14px;}
+.field{display:flex;flex-direction:column;gap:4px;}
+.field label{font-family:var(--mono);font-size:9px;letter-spacing:0.1em;color:var(--muted);text-transform:uppercase;}
+.field input{background:var(--bg);border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:12px;padding:7px 9px;outline:none;transition:border-color 0.15s;width:100%;}
+.field input:focus{border-color:var(--accent);}
+.pred-result{margin-top:14px;padding:18px;border:1px solid var(--border);text-align:center;display:none;}
+.pred-result.show{display:block;}
+.pred-result.churn{border-color:var(--red);background:rgba(255,59,92,0.06);}
+.pred-result.stay{border-color:var(--green);background:rgba(0,255,136,0.06);}
+.pred-label{font-size:26px;font-weight:700;letter-spacing:0.05em;}
+.pred-prob{font-family:var(--mono);font-size:12px;color:var(--muted);margin-top:5px;}
+
+.spinner{display:inline-block;width:13px;height:13px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 0.6s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+
+.empty-msg{color:var(--muted);font-family:var(--mono);font-size:12px;}
+
+@media(max-width:1100px){
+  .kpi-row,.metric-strip{grid-template-columns:repeat(2,1fr);}
+  .two-col{grid-template-columns:1fr;}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-hex"></div>
+    <div>
+      <div class="logo-title">ML Drift Monitor</div>
+      <div class="logo-sub">Churn Prediction &mdash; Production</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <span id="ts">--</span>
+    <div id="status-pill" class="pill pill-green">
+      <span class="pill-dot"></span> Live
+    </div>
+    <button class="btn btn-outline" id="btn-check" onclick="doCheck()">Run Check</button>
+    <button class="btn btn-primary" id="btn-retrain" onclick="doRetrain()">Retrain Now</button>
+  </div>
+</header>
+
+<main>
+
+  <div class="kpi-row">
+    <div class="kpi c-accent">
+      <div class="kpi-label">Drift Score</div>
+      <div class="kpi-val c-accent" id="k-drift">--</div>
+      <div class="kpi-sub">of features drifted</div>
+    </div>
+    <div class="kpi c-green">
+      <div class="kpi-label">Model ROC-AUC</div>
+      <div class="kpi-val c-green" id="k-auc">--</div>
+      <div class="kpi-sub">latest production model</div>
+    </div>
+    <div class="kpi c-red">
+      <div class="kpi-label">Drift Events</div>
+      <div class="kpi-val c-red" id="k-events">0</div>
+      <div class="kpi-sub">detected this session</div>
+    </div>
+    <div class="kpi c-amber">
+      <div class="kpi-label">Auto-Retrains</div>
+      <div class="kpi-val c-amber" id="k-retrains">0</div>
+      <div class="kpi-sub">triggered automatically</div>
+    </div>
+  </div>
+
+  <div class="metric-strip">
+    <div class="mbox"><div class="mbox-label">Accuracy</div><div class="mbox-val" id="m-acc">--</div></div>
+    <div class="mbox"><div class="mbox-label">Precision</div><div class="mbox-val" id="m-prec">--</div></div>
+    <div class="mbox"><div class="mbox-label">Recall</div><div class="mbox-val" id="m-rec">--</div></div>
+    <div class="mbox"><div class="mbox-label">F1 Score</div><div class="mbox-val" id="m-f1">--</div></div>
+    <div class="mbox"><div class="mbox-label">ROC-AUC</div><div class="mbox-val" id="m-auc">--</div></div>
+  </div>
+
+  <div class="two-col">
+    <div class="panel">
+      <div class="panel-hdr">
+        <div class="panel-title">Feature Drift Analysis</div>
+        <span class="panel-sub">PSI + KS + CHI2</span>
+      </div>
+      <div class="feat-list" id="feat-list">
+        <div class="empty-msg">Click "Run Check" to start monitoring</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-hdr">
+        <div class="panel-title">Drift Score History</div>
+        <span class="panel-sub">last 20 checks</span>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="drift-chart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="panel">
+      <div class="panel-hdr">
+        <div class="panel-title">Event Log</div>
+        <span id="log-count" class="panel-sub"></span>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="log-tbl">
+          <thead><tr><th>Time</th><th>Event</th><th>Score</th><th>Status</th></tr></thead>
+          <tbody id="event-log"><tr><td colspan="4" class="empty-msg" style="padding:12px;">No events yet</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-hdr">
+        <div class="panel-title">Live Predictor</div>
+        <span class="panel-sub">single inference</span>
+      </div>
+      <div class="pred-grid">
+        <div class="field"><label>Tenure (months)</label><input id="p-tenure" type="number" value="12"/></div>
+        <div class="field"><label>Monthly Charges</label><input id="p-charges" type="number" value="89"/></div>
+        <div class="field"><label>Support Calls</label><input id="p-calls" type="number" value="4"/></div>
+        <div class="field"><label>Satisfaction (1-5)</label><input id="p-sat" type="number" value="2"/></div>
+        <div class="field"><label>Num Products</label><input id="p-prod" type="number" value="1"/></div>
+        <div class="field"><label>Contract (0/1/2)</label><input id="p-contract" type="number" value="0"/></div>
+      </div>
+      <button class="btn btn-primary" style="width:100%" onclick="doPredict()">Predict Churn</button>
+      <div class="pred-result" id="pred-result">
+        <div class="pred-label" id="pred-label"></div>
+        <div class="pred-prob" id="pred-prob"></div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+let chart = null;
+
+function fmt(v, pct) {
+  if (v === null || v === undefined) return '--';
+  return pct ? (v * 100).toFixed(1) + '%' : v;
+}
+
+function renderFeatures(details) {
+  const el = document.getElementById('feat-list');
+  if (!details || !details.length) {
+    el.innerHTML = '<div class="empty-msg">No data yet</div>';
+    return;
+  }
+  el.innerHTML = details.map(f => {
+    const pct = Math.min(f.score * 300, 100);
+    const c = f.severity === 'high' ? 'r' : f.severity === 'moderate' ? 'a' : 'g';
+    const col = f.severity === 'high' ? 'var(--red)' : f.severity === 'moderate' ? 'var(--amber)' : 'var(--green)';
+    return `<div class="feat-row">
+      <span class="feat-name">${f.feature}</span>
+      <div class="bar-track"><div class="bar-fill ${c}" style="width:0%" data-w="${pct}"></div></div>
+      <span class="feat-score" style="color:${col}">${f.score.toFixed(3)}</span>
+      <span class="badge badge-${f.severity}">${f.severity}</span>
+    </div>`;
+  }).join('');
+  requestAnimationFrame(() => {
+    document.querySelectorAll('.bar-fill[data-w]').forEach(el => {
+      setTimeout(() => { el.style.width = el.dataset.w + '%'; }, 80);
+    });
+  });
+}
+
+function renderLog(records) {
+  const tbody = document.getElementById('event-log');
+  document.getElementById('log-count').textContent = records.length + ' events';
+  if (!records.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="empty-msg" style="padding:12px;">No events yet</td></tr>';
+    return;
+  }
+  tbody.innerHTML = [...records].reverse().slice(0, 15).map(r => {
+    const ts   = new Date(r.timestamp).toLocaleTimeString();
+    const isR  = r.event === 'retrain';
+    const sc   = isR
+      ? (r.metrics?.roc_auc?.toFixed(3) + ' AUC' || '--')
+      : ((r.report?.drift_score * 100)?.toFixed(0) + '%' || '--');
+    const col  = isR ? 'var(--green)' : r.report?.overall_drifted ? 'var(--red)' : 'var(--green)';
+    const stat = isR ? 'retrained' : r.report?.overall_drifted ? 'DRIFT' : 'stable';
+    return `<tr><td>${ts}</td><td>${r.event}</td><td>${sc}</td><td style="color:${col}">${stat}</td></tr>`;
+  }).join('');
+}
+
+function updateChart(history) {
+  const labels = history.map(h => new Date(h.timestamp).toLocaleTimeString());
+  const data   = history.map(h => h.drift_score);
+  if (chart) chart.destroy();
+  chart = new Chart(document.getElementById('drift-chart').getContext('2d'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        data,
+        borderColor: '#00e5ff',
+        backgroundColor: 'rgba(0,229,255,0.06)',
+        borderWidth: 2,
+        pointRadius: 4,
+        pointBackgroundColor: data.map(v => v >= 0.3 ? '#ff3b5c' : v >= 0.1 ? '#ffb03a' : '#00ff88'),
+        tension: 0.35, fill: true,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#111318', borderColor: '#1e2330', borderWidth: 1,
+          titleColor: '#00e5ff', bodyColor: '#e0e6f0',
+          callbacks: { label: c => ' Drift: ' + (c.parsed.y * 100).toFixed(0) + '%' }
+        }
+      },
+      scales: {
+        x: { grid: { color: '#1e2330' }, ticks: { color: '#5a6377', font: { family: 'IBM Plex Mono', size: 9 }, maxTicksLimit: 6 } },
+        y: { min: 0, max: 1, grid: { color: '#1e2330' }, ticks: { color: '#5a6377', font: { family: 'IBM Plex Mono', size: 9 }, callback: v => (v*100).toFixed(0)+'%' } }
+      }
+    }
+  });
+}
+
+async function loadSummary() {
+  try {
+    const r = await fetch('/metrics/summary');
+    if (!r.ok) return;
+    const d = await r.json();
+
+    document.getElementById('k-drift').textContent   = (d.latest_drift_score * 100).toFixed(0) + '%';
+    document.getElementById('k-events').textContent  = d.drift_detected_count;
+    document.getElementById('k-retrains').textContent= d.total_retrains;
+
+    const m = d.latest_model_metrics || {};
+    document.getElementById('k-auc').textContent  = m.roc_auc  ? m.roc_auc.toFixed(3)             : '--';
+    document.getElementById('m-acc').textContent  = m.accuracy  ? (m.accuracy  * 100).toFixed(1) + '%' : '--';
+    document.getElementById('m-prec').textContent = m.precision ? (m.precision * 100).toFixed(1) + '%' : '--';
+    document.getElementById('m-rec').textContent  = m.recall    ? (m.recall    * 100).toFixed(1) + '%' : '--';
+    document.getElementById('m-f1').textContent   = m.f1        ? (m.f1        * 100).toFixed(1) + '%' : '--';
+    document.getElementById('m-auc').textContent  = m.roc_auc   ? m.roc_auc.toFixed(3)             : '--';
+
+    if (d.history && d.history.length) updateChart(d.history);
+
+    document.getElementById('ts').textContent = 'updated ' + new Date().toLocaleTimeString();
+  } catch(e) { console.warn('summary error', e); }
+}
+
+async function loadDrift() {
+  try {
+    const r = await fetch('/drift/report');
+    if (!r.ok) return;
+    const d = await r.json();
+    if (d.report && d.report.feature_details) {
+      renderFeatures(d.report.feature_details);
+      const pill = document.getElementById('status-pill');
+      if (d.report.overall_drifted) {
+        pill.className = 'pill pill-red';
+        pill.innerHTML = '<span class="pill-dot"></span> Drift Detected';
+      } else {
+        pill.className = 'pill pill-green';
+        pill.innerHTML = '<span class="pill-dot"></span> Stable';
+      }
+    }
+  } catch(e) {}
+}
+
+async function loadLog() {
+  try {
+    const r = await fetch('/metrics?n=30');
+    if (!r.ok) return;
+    renderLog(await r.json());
+  } catch(e) {}
+}
+
+async function doCheck() {
+  const btn = document.getElementById('btn-check');
+  btn.innerHTML = '<span class="spinner"></span>';
+  btn.disabled = true;
+  try {
+    const r = await fetch('/drift/check');
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      console.error('Drift check failed:', err);
+      alert('Drift check failed: ' + (err.detail || r.status));
+      return;
+    }
+    await refresh();
+  } catch(e) {
+    alert('Error: ' + e.message);
+  } finally {
+    btn.textContent = 'Run Check';
+    btn.disabled = false;
+  }
+}
+
+async function doRetrain() {
+  const btn = document.getElementById('btn-retrain');
+  btn.textContent = 'Retraining...';
+  btn.disabled = true;
+  try {
+    const r = await fetch('/retrain', { method: 'POST' });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      alert('Retrain failed: ' + (err.detail || r.status));
+      return;
+    }
+    await refresh();
+  } catch(e) {
+    alert('Error: ' + e.message);
+  } finally {
+    btn.textContent = 'Retrain Now';
+    btn.disabled = false;
+  }
+}
+
+async function doPredict() {
+  const tenure  = +document.getElementById('p-tenure').value;
+  const charges = +document.getElementById('p-charges').value;
+  try {
+    const r = await fetch('/predict', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tenure,
+        monthly_charges:    charges,
+        total_charges:      tenure * charges,
+        num_products:       +document.getElementById('p-prod').value,
+        support_calls:      +document.getElementById('p-calls').value,
+        satisfaction_score: +document.getElementById('p-sat').value,
+        contract_type:      +document.getElementById('p-contract').value,
+        payment_method:     1,
+      })
+    });
+    if (!r.ok) { alert('Prediction failed - is the model trained? Click Run Check first.'); return; }
+    const d = await r.json();
+    const box = document.getElementById('pred-result');
+    box.className = 'pred-result show ' + (d.prediction ? 'churn' : 'stay');
+    document.getElementById('pred-label').textContent = d.label;
+    document.getElementById('pred-label').style.color = d.prediction ? 'var(--red)' : 'var(--green)';
+    document.getElementById('pred-prob').textContent  = 'Churn probability: ' + (d.churn_probability * 100).toFixed(1) + '%';
+  } catch(e) {
+    alert('Error: ' + e.message);
+  }
+}
+
+async function refresh() {
+  await Promise.all([loadSummary(), loadDrift(), loadLog()]);
+}
+
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>

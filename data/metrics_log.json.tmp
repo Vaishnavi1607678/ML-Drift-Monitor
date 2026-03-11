@@ -1,0 +1,46 @@
+[
+  {
+    "event": "drift_check",
+    "report": {
+      "overall_drifted": true,
+      "drift_score": 0.875,
+      "drifted_features": [
+        "tenure",
+        "monthly_charges",
+        "total_charges",
+        "support_calls",
+        "satisfaction_score",
+        "contract_type",
+        "payment_method"
+      ],
+      "feature_details": [
+        {
+          "feature": "tenure",
+          "test": "PSI+KS",
+          "score": 3.2864,
+          "p_value": 0.0,
+          "drifted": true,
+          "severity": "high"
+        },
+        {
+          "feature": "monthly_charges",
+          "test": "PSI+KS",
+          "score": 0.901,
+          "p_value": 0.0,
+          "drifted": true,
+          "severity": "high"
+        },
+        {
+          "feature": "total_charges",
+          "test": "PSI+KS",
+          "score": 0.4121,
+          "p_value": 0.0,
+          "drifted": true,
+          "severity": "high"
+        },
+        {
+          "feature": "num_products",
+          "test": "PSI+KS",
+          "score": 0.0096,
+          "p_value": 0.7846,
+          "drifted": 
